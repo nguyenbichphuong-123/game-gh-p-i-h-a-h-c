@@ -1,0 +1,397 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { RefreshCw, Music, Music2, Target, Sparkles, FlaskConical, List } from 'lucide-react';
+
+// --- Dữ liệu hóa học ---
+const chemicalData = [
+  { id: 1, formula: 'CO₂', name: 'Carbon dioxide' },
+  { id: 2, formula: 'Fe₂O₃', name: 'Iron (III) oxide' },
+  { id: 3, formula: 'HCl', name: 'Hydrochloric acid' },
+  { id: 4, formula: 'H₂SO₄', name: 'Sulfuric acid' },
+  { id: 5, formula: 'NaOH', name: 'Sodium hydroxide' },
+  { id: 6, formula: 'Fe(OH)₂', name: 'Iron (II) hydroxide' },
+  { id: 7, formula: 'MgSO₄', name: 'Magnesium sulfate' },
+  { id: 8, formula: 'Fe(NO₃)₃', name: 'Iron (III) nitrate' }
+];
+
+// --- Âm thanh ---
+const AUDIO_URLS = {
+  correct: 'https://assets.mixkit.co/active_storage/sfx/2000/2000-preview.mp3', // Tiếng ting
+  wrong: 'https://assets.mixkit.co/active_storage/sfx/2955/2955-preview.mp3', // Tiếng rè (buzz)
+  bgm: 'https://incompetech.com/music/royalty-free/mp3-royaltyfree/Monkeys%20Spinning%20Monkeys.mp3', // Nhạc nền vui nhộn
+  congrats: 'https://assets.mixkit.co/active_storage/sfx/2018/2018-preview.mp3' // Nhạc Fanfare chúc mừng
+};
+
+export default function App() {
+  const [cards, setCards] = useState([]);
+  const [flippedCards, setFlippedCards] = useState([]);
+  const [matchedPairs, setMatchedPairs] = useState([]);
+  const [score, setScore] = useState(0);
+  const [isLocked, setIsLocked] = useState(false);
+  const [isMusicPlaying, setIsMusicPlaying] = useState(false);
+  const [wrongCards, setWrongCards] = useState([]);
+  
+  // Các giai đoạn trò chơi: 'PLAYING', 'CONGRATS', 'REVIEW', 'CLASSIFY'
+  const [gamePhase, setGamePhase] = useState('PLAYING');
+
+  const bgMusicRef = useRef(null);
+  const correctAudioRef = useRef(null);
+  const wrongAudioRef = useRef(null);
+  const congratsAudioRef = useRef(null);
+
+  // Khởi tạo game và tải âm thanh
+  useEffect(() => {
+    bgMusicRef.current = new Audio(AUDIO_URLS.bgm);
+    bgMusicRef.current.loop = true;
+    bgMusicRef.current.volume = 0.3;
+    
+    correctAudioRef.current = new Audio(AUDIO_URLS.correct);
+    wrongAudioRef.current = new Audio(AUDIO_URLS.wrong);
+    wrongAudioRef.current.volume = 0.5;
+
+    congratsAudioRef.current = new Audio(AUDIO_URLS.congrats);
+    congratsAudioRef.current.volume = 0.8;
+
+    initializeGame();
+
+    return () => {
+      if (bgMusicRef.current) bgMusicRef.current.pause();
+      if (congratsAudioRef.current) congratsAudioRef.current.pause();
+    };
+  }, []);
+
+  const toggleMusic = () => {
+    if (isMusicPlaying) {
+      bgMusicRef.current.pause();
+    } else {
+      bgMusicRef.current.play().catch(e => console.log("Audio play failed:", e));
+    }
+    setIsMusicPlaying(!isMusicPlaying);
+  };
+
+  const playCorrectSound = () => {
+    correctAudioRef.current.currentTime = 0;
+    correctAudioRef.current.play().catch(e => console.log(e));
+  };
+
+  const playWrongSound = () => {
+    wrongAudioRef.current.currentTime = 0;
+    wrongAudioRef.current.play().catch(e => console.log(e));
+  };
+
+  const shuffleArray = (array) => {
+    for (let i = array.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [array[i], array[j]] = [array[j], array[i]];
+    }
+    return array;
+  };
+
+  const initializeGame = () => {
+    const formattedCards = [];
+    chemicalData.forEach(item => {
+      formattedCards.push({
+        uniqueId: `formula-${item.id}`,
+        pairId: item.id,
+        text: item.formula,
+        type: 'formula'
+      });
+      formattedCards.push({
+        uniqueId: `name-${item.id}`,
+        pairId: item.id,
+        text: item.name,
+        type: 'name'
+      });
+    });
+
+    setCards(shuffleArray(formattedCards));
+    setFlippedCards([]);
+    setMatchedPairs([]);
+    setScore(0);
+    setWrongCards([]);
+    setIsLocked(false);
+    setGamePhase('PLAYING');
+    
+    if (congratsAudioRef.current) {
+        congratsAudioRef.current.pause();
+        congratsAudioRef.current.currentTime = 0;
+    }
+    // Phát lại nhạc nền nếu trước đó đang bật
+    if (isMusicPlaying && bgMusicRef.current) {
+        bgMusicRef.current.play().catch(e => console.log(e));
+    }
+  };
+
+  const handleCardClick = (clickedCard) => {
+    if (
+      isLocked ||
+      gamePhase !== 'PLAYING' ||
+      flippedCards.some(card => card.uniqueId === clickedCard.uniqueId) ||
+      matchedPairs.includes(clickedCard.pairId)
+    ) {
+      return;
+    }
+
+    const newFlippedCards = [...flippedCards, clickedCard];
+    setFlippedCards(newFlippedCards);
+
+    if (!isMusicPlaying && score === 0 && matchedPairs.length === 0) {
+       toggleMusic();
+    }
+
+    if (newFlippedCards.length === 2) {
+      setIsLocked(true);
+      checkMatch(newFlippedCards[0], newFlippedCards[1]);
+    }
+  };
+
+  const checkMatch = (card1, card2) => {
+    if (card1.pairId === card2.pairId) {
+      // Ghép đúng
+      playCorrectSound();
+      const newMatchedPairs = [...matchedPairs, card1.pairId];
+      setMatchedPairs(newMatchedPairs);
+      setScore(prev => prev + 10);
+      setFlippedCards([]);
+      setIsLocked(false);
+
+      // Kiểm tra chiến thắng
+      if (newMatchedPairs.length === chemicalData.length) {
+        setGamePhase('CONGRATS');
+        if (isMusicPlaying) bgMusicRef.current.pause();
+        congratsAudioRef.current.currentTime = 0;
+        congratsAudioRef.current.play().catch(e => console.log(e));
+      }
+    } else {
+      // Ghép sai
+      playWrongSound();
+      setWrongCards([card1.uniqueId, card2.uniqueId]);
+      
+      setTimeout(() => {
+        setFlippedCards([]);
+        setWrongCards([]);
+        setIsLocked(false);
+      }, 800);
+    }
+  };
+
+  const handleDismissCongrats = () => {
+    setGamePhase('REVIEW');
+    congratsAudioRef.current.pause();
+    if (isMusicPlaying) bgMusicRef.current.play().catch(e => console.log(e));
+  };
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-pink-50 to-blue-50 font-sans p-4 flex flex-col items-center relative overflow-hidden">
+      {/* CSS Tuỳ chỉnh */}
+      <style dangerouslySetInnerHTML={{__html: `
+        @keyframes shake {
+          0%, 100% { transform: translateX(0); }
+          25% { transform: translateX(-5px); }
+          50% { transform: translateX(5px); }
+          75% { transform: translateX(-5px); }
+        }
+        .animate-shake { animation: shake 0.4s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes pop {
+          0% { transform: scale(1); }
+          50% { transform: scale(1.05); }
+          100% { transform: scale(1); }
+        }
+        .animate-pop { animation: pop 0.3s ease-in-out; }
+      `}} />
+
+      {/* Header & Controls */}
+      <div className="text-center max-w-4xl w-full mt-6 mb-8">
+        <h1 className="text-4xl md:text-5xl font-extrabold text-purple-600 mb-2 flex items-center justify-center gap-3">
+          <FlaskConical className="w-10 h-10 text-pink-500" />
+          Ghép Đôi Hóa Học
+          <FlaskConical className="w-10 h-10 text-blue-500" />
+        </h1>
+        <p className="text-gray-600 text-lg mb-6">
+          Chọn 2 thẻ liên tiếp: một thẻ công thức và một thẻ tên gọi tương ứng.
+        </p>
+
+        <div className="flex flex-wrap items-center justify-center gap-3 md:gap-4 text-sm md:text-base font-semibold">
+          <div className="bg-yellow-100 text-yellow-800 px-6 py-2 rounded-full flex items-center gap-2 shadow-sm border border-yellow-200">
+            <Target className="w-5 h-5 text-red-500" />
+            Điểm: {score}
+          </div>
+          
+          <div className="bg-yellow-100 text-yellow-800 px-6 py-2 rounded-full flex items-center gap-2 shadow-sm border border-yellow-200">
+            <Sparkles className="w-5 h-5 text-yellow-500" />
+            Cặp đúng: <span className={gamePhase !== 'PLAYING' ? "text-green-600 font-bold" : ""}>{matchedPairs.length}/{chemicalData.length}</span>
+          </div>
+
+          <button 
+            onClick={initializeGame}
+            className="bg-purple-500 hover:bg-purple-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all shadow-md hover:shadow-lg active:scale-95"
+          >
+            <RefreshCw className="w-5 h-5" />
+            Chơi lại
+          </button>
+
+          {/* Nút Phân Loại sẽ hiện ra nhấp nháy khi ở giai đoạn REVIEW */}
+          {gamePhase === 'REVIEW' && (
+            <button 
+              onClick={() => setGamePhase('CLASSIFY')}
+              className="bg-green-500 hover:bg-green-600 text-white px-6 py-2 rounded-full flex items-center gap-2 transition-all shadow-md hover:shadow-lg animate-bounce"
+            >
+              <List className="w-5 h-5" />
+              Phân loại
+            </button>
+          )}
+
+          <button 
+            onClick={toggleMusic}
+            className={`p-3 rounded-full flex items-center justify-center transition-all shadow-md ${isMusicPlaying ? 'bg-pink-400 text-white hover:bg-pink-500' : 'bg-gray-200 text-gray-500 hover:bg-gray-300'}`}
+            title="Bật/Tắt nhạc nền"
+          >
+            {isMusicPlaying ? <Music className="w-5 h-5" /> : <Music2 className="w-5 h-5" />}
+          </button>
+        </div>
+      </div>
+
+      {/* Hiển thị Bảng phân loại hoặc Bảng Thẻ */}
+      {gamePhase === 'CLASSIFY' ? (
+        <div className="w-full max-w-5xl bg-white/95 backdrop-blur-md rounded-2xl shadow-xl p-4 md:p-8 mb-10 border border-purple-100 animate-in slide-in-from-bottom-8 fade-in duration-500">
+          <h2 className="text-2xl md:text-3xl font-bold text-center text-purple-700 mb-6 flex items-center justify-center gap-3">
+            <List className="w-8 h-8" />
+            Bảng Phân Loại Hợp Chất
+          </h2>
+          <div className="overflow-x-auto">
+            <table className="w-full text-center border-collapse min-w-[600px] bg-white">
+              <thead>
+                <tr className="bg-purple-100">
+                  <th className="border-2 border-purple-200 p-4 text-xl text-purple-800 font-bold w-1/4">Oxide</th>
+                  <th className="border-2 border-purple-200 p-4 text-xl text-purple-800 font-bold w-1/4">Acid</th>
+                  <th className="border-2 border-purple-200 p-4 text-xl text-purple-800 font-bold w-1/4">Base</th>
+                  <th className="border-2 border-purple-200 p-4 text-xl text-purple-800 font-bold w-1/4">Muối</th>
+                </tr>
+              </thead>
+              <tbody>
+                {/* Hàng 1 */}
+                <tr className="hover:bg-purple-50 transition-colors">
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">CO₂</div>
+                    <div className="text-blue-700">Carbon dioxide</div>
+                  </td>
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">HCl</div>
+                    <div className="text-blue-700">Hydrochloric acid</div>
+                  </td>
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">NaOH</div>
+                    <div className="text-blue-700">Sodium hydroxide</div>
+                  </td>
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">MgSO₄</div>
+                    <div className="text-blue-700">Magnesium sulfate</div>
+                  </td>
+                </tr>
+                {/* Hàng 2 */}
+                <tr className="hover:bg-purple-50 transition-colors">
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">Fe₂O₃</div>
+                    <div className="text-blue-700">Iron (III) oxide</div>
+                  </td>
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">H₂SO₄</div>
+                    <div className="text-blue-700">Sulfuric acid</div>
+                  </td>
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">Fe(OH)₂</div>
+                    <div className="text-blue-700">Iron (II) hydroxide</div>
+                  </td>
+                  <td className="border-2 border-purple-200 p-4">
+                    <div className="font-bold text-pink-600 text-lg mb-1">Fe(NO₃)₃</div>
+                    <div className="text-blue-700">Iron (III) nitrate</div>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : (
+        <div className="w-full max-w-5xl grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 md:gap-5 pb-10">
+          {cards.map((card) => {
+            const isFlipped = flippedCards.some(c => c.uniqueId === card.uniqueId);
+            const isWrong = wrongCards.includes(card.uniqueId);
+            
+            // Xử lý hiển thị trạng thái thẻ: Nếu đang ở giai đoạn PLAYING thì đổi màu xanh lá, nếu REVIEW thì quay về màu gốc
+            const visuallyMatched = matchedPairs.includes(card.pairId) && gamePhase === 'PLAYING';
+            
+            let bgColorClass = "";
+            let textColorClass = "";
+            let borderClass = "border-transparent";
+            let scaleClass = "hover:-translate-y-1 hover:shadow-lg cursor-pointer";
+            let animationClass = "";
+
+            if (visuallyMatched) {
+              bgColorClass = "bg-green-400";
+              textColorClass = "text-white";
+              borderClass = "border-green-500";
+              scaleClass = "cursor-default"; 
+              animationClass = "animate-pop"; 
+            } else {
+              if (card.type === 'formula') {
+                bgColorClass = isFlipped ? "bg-pink-200" : "bg-pink-100";
+                textColorClass = "text-pink-900";
+              } else {
+                bgColorClass = isFlipped ? "bg-blue-200" : "bg-blue-100";
+                textColorClass = "text-blue-900";
+              }
+
+              if (isFlipped) {
+                borderClass = "border-purple-400 shadow-md";
+                scaleClass = "scale-[1.02] cursor-default";
+              }
+
+              if (isWrong) {
+                animationClass = "animate-shake bg-red-100 border-red-400";
+                textColorClass = "text-red-900";
+              }
+
+              // Khi game kết thúc và ở chế độ xem lại (REVIEW), vô hiệu hóa hiệu ứng hover
+              if (gamePhase === 'REVIEW') {
+                 scaleClass = "cursor-default";
+                 borderClass = card.type === 'formula' ? "border-pink-200" : "border-blue-200";
+              }
+            }
+
+            return (
+              <button
+                key={card.uniqueId}
+                onClick={() => handleCardClick(card)}
+                disabled={visuallyMatched || isWrong || gamePhase !== 'PLAYING'}
+                className={`
+                  h-24 md:h-32 rounded-xl flex items-center justify-center p-4 text-center
+                  transition-all duration-300 border-2 select-none font-medium text-sm md:text-lg
+                  ${bgColorClass} ${textColorClass} ${borderClass} ${scaleClass} ${animationClass}
+                  ${visuallyMatched ? 'opacity-90 shadow-inner' : 'shadow-sm'}
+                `}
+              >
+                {card.text}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Thông báo chiến thắng chớp toàn màn hình */}
+      {gamePhase === 'CONGRATS' && (
+        <div 
+          className="fixed inset-0 bg-black/60 backdrop-blur-sm flex flex-col items-center justify-center z-50 cursor-pointer animate-in fade-in zoom-in"
+          onClick={handleDismissCongrats}
+        >
+          <div className="text-center">
+            <h1 className="text-6xl md:text-8xl font-black text-transparent bg-clip-text bg-gradient-to-b from-yellow-300 to-yellow-500 drop-shadow-2xl mb-4 animate-bounce" style={{ WebkitTextStroke: '2px #b45309' }}>
+              XIN CHÚC MỪNG!
+            </h1>
+            <p className="text-white text-xl md:text-2xl mt-8 font-semibold opacity-90 animate-pulse bg-black/40 px-6 py-2 rounded-full inline-block">
+              (Chạm vào màn hình để tiếp tục)
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
